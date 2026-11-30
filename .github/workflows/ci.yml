@@ -11,6 +11,17 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run lint
+
   test:
     # Ubuntu 24.04 ships GNOME Shell 46, the version this extension supports.
     runs-on: ubuntu-24.04
@@ -62,7 +73,7 @@ jobs:
   release:
     # A tag like v1.2 publishes a GitHub release with the tested zip.
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    needs: [lint, test]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -20,7 +20,7 @@ echo 'XDG_PICTURES_DIR="$HOME/Pictures"' > "$H/.config/user-dirs.dirs"
 EXT=$H/.local/share/gnome-shell/extensions
 mkdir -p "$EXT/$DRIVER"
 # Install from the same zip that gets uploaded, the way users install it.
-gnome-extensions pack --force --extra-source=LICENSE --out-dir="$T" "$REPO"
+"$REPO/pack.sh" "$T"
 HOME="$H" XDG_DATA_HOME="$H/.local/share" gnome-extensions install --force "$T/$UUID.shell-extension.zip"
 cp "$REPO"/tests/driver/* "$EXT/$DRIVER/"
 

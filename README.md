@@ -39,7 +39,7 @@ Or build it from source:
 ```bash
 git clone https://github.com/kvapca/copy-first-screenshots.git
 cd copy-first-screenshots
-gnome-extensions pack --force --extra-source=LICENSE .
+./pack.sh
 gnome-extensions install --force copy-first-screenshots@kvapca.github.io.shell-extension.zip
 gnome-extensions enable copy-first-screenshots@kvapca.github.io
 ```
@@ -79,7 +79,7 @@ GSETTINGS_SCHEMA_DIR=$dir gsettings set org.gnome.shell.extensions.copy-first-sc
 
 ## How it works
 
-- **Not saving.** GNOME Shell skips writing the file while the setting
+- **Not saving** (`saveBlocker.js`). GNOME Shell skips writing the file while the setting
   `org.gnome.desktop.lockdown disable-save-to-disk` is on, and reads it on
   every capture. The extension switches it on only for the duration of one
   clipboard-only capture and then switches it back off. Its own
@@ -87,13 +87,13 @@ GSETTINGS_SCHEMA_DIR=$dir gsettings set org.gnome.shell.extensions.copy-first-sc
   administrator set the lockdown, it is left alone, and if GNOME Shell stops in
   the middle of a capture, saving is switched back on the next time the
   extension starts.
-- **Save button.** It wraps the screenshot UI's private `open()` and
-  `_saveScreenshot()` methods. It also adds one button to the UI's existing
-  pointer row.
-- **Quick shortcuts.** The `screenshot` and `screenshot-window` shortcuts are
+- **Save button** (`saveButton.js`, `extension.js`). The extension wraps the
+  screenshot UI's private `open()` and `_saveScreenshot()` methods, and adds
+  one button to the UI's existing pointer row.
+- **Quick shortcuts** (`extension.js`). The `screenshot` and `screenshot-window` shortcuts are
   re-registered with GNOME Shell 46's own handlers, wrapped as above. On
   disable, plain copies of those handlers are registered again.
-- **Feedback.** GNOME creates a notification source with the
+- **Feedback** (`feedback.js`). GNOME creates a notification source with the
   `screenshot-recorded-symbolic` icon for every screenshot. With the bubble or
   no feedback, the extension marks that notification as already seen, before a
   banner is requested, and then removes it. The bubble is GNOME's own OSD
@@ -133,6 +133,15 @@ THEME=ZorinGrey-Dark tests/run-headless.sh   # also load a shell theme
 The test needs `gnome-shell`, `gnome-shell-extension-prefs`,
 `dbus-run-session` and `zenity` (used to open a test window).
 
+## Linting
+
+```bash
+npm ci
+npm run lint
+```
+
+CI runs ESLint on every push too.
+
 ## Releases
 
 Bump `version-name` in `metadata.json`, then push a matching tag:
@@ -141,10 +150,11 @@ Bump `version-name` in `metadata.json`, then push a matching tag:
 git tag v1.3 && git push origin v1.3
 ```
 
-CI runs the tests and attaches the tested zip,
+CI lints, runs the tests and attaches the tested zip,
 `copy-first-screenshots@kvapca.github.io.shell-extension.zip`, to a GitHub
 release. That zip is also the file to upload to extensions.gnome.org. A tag
-that doesn't match `version-name` fails without a release.
+that doesn't match `version-name` fails without a release. To build the zip
+locally, run `./pack.sh`.
 
 ## License
 

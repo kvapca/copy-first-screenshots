@@ -287,7 +287,8 @@ async function run() {
     await press(Clutter.KEY_Super_L, Clutter.KEY_s);
     await sleep(1500);
     check('Super+S right after a shot: bubble gone at capture',
-        bubbleAtCapture.length === 2 && bubbleAtCapture[1] === false, JSON.stringify(bubbleAtCapture));
+        bubbleAtCapture.length === 2 && bubbleAtCapture[1] === false,
+        JSON.stringify(bubbleAtCapture));
     await press(Clutter.KEY_Super_L, Clutter.KEY_s);
     await sleep(300);
     check('bubble is visible again', bubbleVisible());
@@ -295,7 +296,8 @@ async function run() {
     await ui.open();
     await sleep(1500);
     check('screenshot UI right after a shot: bubble gone at capture',
-        bubbleAtCapture.length === 1 && bubbleAtCapture[0] === false, JSON.stringify(bubbleAtCapture));
+        bubbleAtCapture.length === 1 && bubbleAtCapture[0] === false,
+        JSON.stringify(bubbleAtCapture));
     await stageScreenshot('ui-after-bubble.png');
     await press(Clutter.KEY_Escape);
     await sleep(2000);
