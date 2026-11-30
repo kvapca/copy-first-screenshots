@@ -140,6 +140,16 @@ async function run() {
 
     // GNOME opens the overview at startup when no windows exist; test from the desktop.
     Main.overview.hide();
+
+    // A notification from startup (on CI, about services that are missing)
+    // stays on screen until there is user activity and holds back every
+    // later banner, so clear them first.
+    const startup = tray.getSources().flatMap(s => s.notifications.map(n => n.title));
+    if (startup.length) {
+        lines.push(`INFO  cleared startup notifications: ${JSON.stringify(startup)}`);
+        for (const source of tray.getSources())
+            source.destroy();
+    }
     await sleep(1000);
 
     const ext = Main.extensionManager.lookup(UUID);
