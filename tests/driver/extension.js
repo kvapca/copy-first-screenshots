@@ -10,7 +10,8 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-const UUID = 'clipboard-screenshots@kvapca.github.io';
+const UUID = 'copy-first-screenshots@kvapca.github.io';
+const SCHEMA = 'org.gnome.shell.extensions.copy-first-screenshots';
 const HOME = GLib.get_home_dir();
 const lines = [];
 
@@ -51,6 +52,23 @@ const clearClipboard = () => clipboard.set_text(St.ClipboardType.CLIPBOARD, 'x')
 const lockdown = new Gio.Settings({schema_id: 'org.gnome.desktop.lockdown'});
 const noSave = () => lockdown.get_boolean('disable-save-to-disk');
 
+function extensionSettings() {
+    const dir = Main.extensionManager.lookup(UUID).dir.get_child('schemas').get_path();
+    const source = Gio.SettingsSchemaSource.new_from_directory(
+        dir, Gio.SettingsSchemaSource.get_default(), false);
+    return new Gio.Settings({settings_schema: source.lookup(SCHEMA, false)});
+}
+
+async function waitForWindow(match) {
+    for (let i = 0; i < 30; i++) {
+        const actor = global.get_window_actors().find(a => match(a.meta_window));
+        if (actor)
+            return actor.meta_window;
+        await sleep(500);
+    }
+    return null;
+}
+
 async function stageScreenshot(name) {
     const file = Gio.File.new_for_path(`${HOME}/${name}`);
     const stream = file.replace(null, false, 0, null);
@@ -79,6 +97,25 @@ async function run() {
         return showOriginal.apply(this, args);
     };
     const popups = () => JSON.stringify(shown);
+
+    // Record every bubble (OSD) label shown, and whether a bubble is visible
+    // at the moment GNOME captures the screen.
+    const bubbles = [];
+    const osd = Main.osdWindowManager;
+    const osdShow = osd.show;
+    osd.show = function (...args) {
+        bubbles.push(args[2]);
+        return osdShow.apply(this, args);
+    };
+    const bubbleVisible = () => osd._osdWindows.some(w => w?.visible && w.opacity > 0);
+    const bubbleAtCapture = [];
+    const shooterProto = Shell.Screenshot.prototype;
+    const stageCapture = shooterProto.screenshot_stage_to_content;
+    shooterProto.screenshot_stage_to_content = function (...args) {
+        bubbleAtCapture.push(bubbleVisible());
+        return stageCapture.apply(this, args);
+    };
+    const bubbleLog = () => JSON.stringify(bubbles);
 
     const keyboard = Clutter.get_default_backend().get_default_seat()
         .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
@@ -112,6 +149,27 @@ async function run() {
     await sleep(1500);
     check('unrelated notifications still pop up', shown.includes('Hello'), popups());
     shown.length = 0;
+    await sleep(5000); // let the banner go away
+
+    // 0. Feedback setting: GNOME's notification by default.
+    const settings = extensionSettings();
+    check('setting: feedback defaults to notification',
+        settings.get_string('feedback') === 'notification', settings.get_string('feedback'));
+    clearClipboard();
+    await ui.open();
+    await sleep(1500);
+    await press(Clutter.KEY_Return);
+    await sleep(2000);
+    check('feedback=notification: no file', fileCount() === 0, `files=${fileCount()}`);
+    check('feedback=notification: image on clipboard', clipboardHasImage());
+    check('feedback=notification: GNOME popup shown', shown.includes('Screenshot captured'), popups());
+    check('feedback=notification: no bubble', bubbles.length === 0, bubbleLog());
+    shown.length = 0;
+    await sleep(5000);
+
+    // The rest runs with the bubble, switched live without a restart.
+    settings.set_string('feedback', 'bubble');
+    await sleep(300);
 
     // 1. Screenshot UI, default: clipboard only.
     clearClipboard();
@@ -124,6 +182,8 @@ async function run() {
     check('UI default: no file', fileCount() === 0, `files=${fileCount()}`);
     check('UI default: image on clipboard', clipboardHasImage());
     check('UI default: no popup', shown.length === 0, popups());
+    check('UI default: "Copied to clipboard" bubble', bubbleLog() === '["Copied to clipboard"]', bubbleLog());
+    bubbles.length = 0;
     check('UI default: no-save key restored', noSave() === false);
 
     // 2. D key switches saving on for one shot.
@@ -138,6 +198,8 @@ async function run() {
     check('UI save: exactly one file', fileCount() === 1, `files=${fileCount()}`);
     check('UI save: image on clipboard', clipboardHasImage());
     check('UI save: no popup', shown.length === 0, popups());
+    check('UI save: "Saved and copied" bubble', bubbleLog() === '["Saved and copied"]', bubbleLog());
+    bubbles.length = 0;
 
     // 3. The button switches off again on the next open; Esc cancels cleanly.
     await ui.open();
@@ -156,6 +218,8 @@ async function run() {
     await sleep(2000);
     check('app request: file saved for the app', fileCount() === 2, `files=${fileCount()}`);
     check('app request: no popup', shown.length === 0, popups());
+    check('app request: "Saved and copied" bubble', bubbleLog() === '["Saved and copied"]', bubbleLog());
+    bubbles.length = 0;
 
     // 5. Recording mode hides the button.
     await ui.open();
@@ -174,6 +238,32 @@ async function run() {
     check('Super+S: no file', fileCount() === 2, `files=${fileCount()}`);
     check('Super+S: image on clipboard', clipboardHasImage());
     check('Super+S: no popup', shown.length === 0, popups());
+    check('Super+S: "Copied to clipboard" bubble', bubbleLog() === '["Copied to clipboard"]', bubbleLog());
+    bubbles.length = 0;
+
+    // A bubble never ends up in the next capture.
+    bubbleAtCapture.length = 0;
+    await press(Clutter.KEY_Super_L, Clutter.KEY_s);
+    await sleep(400);
+    check('bubble is visible right after a shot', bubbleVisible());
+    await stageScreenshot('bubble.png');
+    await press(Clutter.KEY_Super_L, Clutter.KEY_s);
+    await sleep(1500);
+    check('Super+S right after a shot: bubble gone at capture',
+        bubbleAtCapture.length === 2 && bubbleAtCapture[1] === false, JSON.stringify(bubbleAtCapture));
+    await press(Clutter.KEY_Super_L, Clutter.KEY_s);
+    await sleep(300);
+    check('bubble is visible again', bubbleVisible());
+    bubbleAtCapture.length = 0;
+    await ui.open();
+    await sleep(1500);
+    check('screenshot UI right after a shot: bubble gone at capture',
+        bubbleAtCapture.length === 1 && bubbleAtCapture[0] === false, JSON.stringify(bubbleAtCapture));
+    await stageScreenshot('ui-after-bubble.png');
+    await press(Clutter.KEY_Escape);
+    await sleep(2000);
+    check('no files from these shots', fileCount() === 2, `files=${fileCount()}`);
+    bubbles.length = 0;
 
     const launcher = new Gio.SubprocessLauncher();
     launcher.setenv('WAYLAND_DISPLAY', 'wl-cs-test', true);
@@ -195,11 +285,39 @@ async function run() {
         check('Ctrl+Super+S: no file', fileCount() === 2, `files=${fileCount()}`);
         check('Ctrl+Super+S: image on clipboard', clipboardHasImage());
         check('Ctrl+Super+S: no popup', shown.length === 0, popups());
+        check('Ctrl+Super+S: "Copied to clipboard" bubble', bubbleLog() === '["Copied to clipboard"]', bubbleLog());
+        bubbles.length = 0;
     } else {
         check('Ctrl+Super+S: test window got focus', false, 'no focus window');
     }
     win.force_exit();
     check('no-save key restored after shortcuts', noSave() === false);
+
+    // Preferences window opens (errors would show up as JS ERROR in the log).
+    const prefsLauncher = new Gio.SubprocessLauncher();
+    prefsLauncher.setenv('WAYLAND_DISPLAY', 'wl-cs-test', true);
+    prefsLauncher.spawnv(['gnome-extensions', 'prefs', UUID]);
+    const prefs = await waitForWindow(w => (w.title ?? '').includes('Copy-First Screenshots'));
+    check('preferences window opens', !!prefs, `title=${prefs?.title}`);
+    if (prefs) {
+        await sleep(1500);
+        await stageScreenshot('prefs.png');
+        prefs.delete(global.get_current_time());
+        await sleep(1000);
+    }
+
+    // Feedback "none": no popup, no bubble.
+    settings.set_string('feedback', 'none');
+    await sleep(300);
+    clearClipboard();
+    bubbles.length = 0;
+    await press(Clutter.KEY_Super_L, Clutter.KEY_s);
+    await sleep(2000);
+    check('feedback=none: image on clipboard', clipboardHasImage());
+    check('feedback=none: no popup', shown.length === 0, popups());
+    check('feedback=none: no bubble', bubbles.length === 0, bubbleLog());
+    settings.set_string('feedback', 'bubble');
+    await sleep(300);
 
     // 7. Disabling restores GNOME's behavior; enabling again works (lock/unlock).
     await Main.extensionManager.disableExtension(UUID);
@@ -209,6 +327,7 @@ async function run() {
     await sleep(2000);
     check('disabled: Super+S saves again (GNOME default)', fileCount() === 3, `files=${fileCount()}`);
     check('disabled: GNOME popup is back', shown.includes('Screenshot captured'), popups());
+    check('disabled: no bubble', bubbles.length === 0, bubbleLog());
     shown.length = 0;
 
     await Main.extensionManager.enableExtension(UUID);
@@ -218,6 +337,16 @@ async function run() {
     await sleep(2000);
     check('re-enabled: Super+S clipboard-only again', fileCount() === 3, `files=${fileCount()}`);
     check('re-enabled: no popup', shown.length === 0, popups());
+
+    // Switching back to GNOME's notification takes effect immediately.
+    settings.set_string('feedback', 'notification');
+    await sleep(300);
+    bubbles.length = 0;
+    await press(Clutter.KEY_Super_L, Clutter.KEY_s);
+    await sleep(2000);
+    check('back to notification: GNOME popup shown', shown.includes('Screenshot captured'), popups());
+    check('back to notification: no bubble', bubbles.length === 0, bubbleLog());
+    check('back to notification: still no file', fileCount() === 3, `files=${fileCount()}`);
 
     lines.push('DONE');
     write();

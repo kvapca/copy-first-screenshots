@@ -10,7 +10,7 @@ set -euo pipefail
 
 REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 UUID=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["uuid"])' "$REPO/metadata.json")
-DRIVER=clipboard-screenshots-test-driver@local
+DRIVER=copy-first-screenshots-test-driver@local
 
 T=${TEST_HOME:-$(mktemp -d)}
 rm -rf "$T/home"; mkdir -p "$T/home/.config" "$T/home/Pictures"
@@ -18,7 +18,8 @@ H=$T/home
 echo 'XDG_PICTURES_DIR="$HOME/Pictures"' > "$H/.config/user-dirs.dirs"
 EXT=$H/.local/share/gnome-shell/extensions
 mkdir -p "$EXT/$UUID" "$EXT/$DRIVER"
-cp "$REPO/metadata.json" "$REPO/extension.js" "$EXT/$UUID/"
+cp -r "$REPO/metadata.json" "$REPO/extension.js" "$REPO/prefs.js" "$REPO/schemas" "$EXT/$UUID/"
+glib-compile-schemas "$EXT/$UUID/schemas"
 cp "$REPO"/tests/driver/* "$EXT/$DRIVER/"
 
 # The Wayland socket path must stay under 108 bytes, so keep the runtime dir short.
@@ -47,6 +48,8 @@ env -i PATH="$PATH" HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.lo
             gsettings set org.gnome.shell.extensions.user-theme name "$THEME"
             gsettings set org.gnome.desktop.interface color-scheme prefer-dark
         fi
+        # Lets D-Bus-activated apps (the preferences window) find the test display.
+        dbus-update-activation-environment WAYLAND_DISPLAY=wl-cs-test GDK_BACKEND=wayland
         timeout 180 gnome-shell --headless --wayland --no-x11 \
             --virtual-monitor 1280x800 --wayland-display=wl-cs-test
     ' > "$T/shell.log" 2>&1 || true

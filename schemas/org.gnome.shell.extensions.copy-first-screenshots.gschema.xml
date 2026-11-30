@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <enum id="org.gnome.shell.extensions.copy-first-screenshots.Feedback">
+    <value nick="notification" value="0"/>
+    <value nick="bubble" value="1"/>
+    <value nick="none" value="2"/>
+  </enum>
+
+  <schema id="org.gnome.shell.extensions.copy-first-screenshots"
+          path="/org/gnome/shell/extensions/copy-first-screenshots/">
+    <key name="feedback" enum="org.gnome.shell.extensions.copy-first-screenshots.Feedback">
+      <default>'notification'</default>
+      <summary>Feedback after a screenshot</summary>
+      <description>
+        What to show after a screenshot: "notification" is GNOME's own
+        "Screenshot captured" notification, "bubble" a short bubble like the
+        volume one, "none" nothing.
+      </description>
+    </key>
+  </schema>
+</schemalist>
