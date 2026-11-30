@@ -138,6 +138,27 @@ async function run() {
         await sleep(500);
     };
 
+    // GNOME keeps a banner on screen until there is user activity if the user
+    // was idle when it appeared, and holds later banners back meanwhile. A
+    // Shift press counts as activity; wait until no banner is up or queued.
+    const settleTray = async () => {
+        for (let i = 0; i < 30; i++) {
+            if (tray._notificationState === 0 && tray._notificationQueue.length === 0)
+                return;
+            await press(Clutter.KEY_Shift_L);
+            await sleep(500);
+        }
+        lines.push(`INFO  banners did not settle: ${trayState()}`);
+    };
+    // Waits for a banner with this title, up to 10 s.
+    const waitForPopup = async title => {
+        for (let i = 0; i < 20 && !shown.includes(title); i++) {
+            await press(Clutter.KEY_Shift_L);
+            await sleep(500);
+        }
+        return shown.includes(title);
+    };
+
     // GNOME opens the overview at startup when no windows exist; test from the desktop.
     Main.overview.hide();
 
@@ -162,11 +183,10 @@ async function run() {
 
     // Control: other notifications must still appear.
     Main.notify('Hello', 'unrelated notification');
-    await sleep(1500);
-    check('unrelated notifications still pop up', shown.includes('Hello'),
+    check('unrelated notifications still pop up', await waitForPopup('Hello'),
         `${popups()} ${trayState()}`);
+    await settleTray();
     shown.length = 0;
-    await sleep(5000); // let the banner go away
 
     // 0. Feedback setting: GNOME's notification by default.
     const settings = extensionSettings();
@@ -179,10 +199,10 @@ async function run() {
     await sleep(2000);
     check('feedback=notification: no file', fileCount() === 0, `files=${fileCount()}`);
     check('feedback=notification: image on clipboard', clipboardHasImage());
-    check('feedback=notification: GNOME popup shown', shown.includes('Screenshot captured'), popups());
+    check('feedback=notification: GNOME popup shown', await waitForPopup('Screenshot captured'), popups());
     check('feedback=notification: no bubble', bubbles.length === 0, bubbleLog());
+    await settleTray();
     shown.length = 0;
-    await sleep(5000);
 
     // The rest runs with the bubble, switched live without a restart.
     settings.set_string('feedback', 'bubble');
@@ -343,8 +363,9 @@ async function run() {
     await press(Clutter.KEY_Super_L, Clutter.KEY_s);
     await sleep(2000);
     check('disabled: Super+S saves again (GNOME default)', fileCount() === 3, `files=${fileCount()}`);
-    check('disabled: GNOME popup is back', shown.includes('Screenshot captured'), popups());
+    check('disabled: GNOME popup is back', await waitForPopup('Screenshot captured'), popups());
     check('disabled: no bubble', bubbles.length === 0, bubbleLog());
+    await settleTray();
     shown.length = 0;
 
     await Main.extensionManager.enableExtension(UUID);
@@ -405,7 +426,7 @@ async function run() {
     bubbles.length = 0;
     await press(Clutter.KEY_Super_L, Clutter.KEY_s);
     await sleep(2000);
-    check('back to notification: GNOME popup shown', shown.includes('Screenshot captured'), popups());
+    check('back to notification: GNOME popup shown', await waitForPopup('Screenshot captured'), popups());
     check('back to notification: no bubble', bubbles.length === 0, bubbleLog());
     check('back to notification: still no file', fileCount() === 3, `files=${fileCount()}`);
 
