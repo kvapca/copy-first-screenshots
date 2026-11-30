@@ -1,0 +1,8 @@
+{
+  "uuid": "clipboard-screenshots@kvapca.github.io",
+  "name": "Clipboard Screenshots",
+  "description": "Screenshots go to the clipboard only, with no file and no popup. A save button in the screenshot UI (or the D key) also saves that one shot to Pictures/Screenshots. The quick full-screen and window shortcuts are clipboard-only too. Screenshots requested by apps keep GNOME's normal behavior.",
+  "shell-version": ["46"],
+  "url": "https://github.com/kvapca/clipboard-screenshots",
+  "version-name": "1.0"
+}

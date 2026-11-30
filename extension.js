@@ -1,0 +1,241 @@
+// Clipboard Screenshots: GNOME Shell screenshots go to the clipboard only.
+//
+// - Shots taken from the screenshot UI are not saved, unless the save button
+//   in the UI (or the D key) is switched on for that shot. It switches back
+//   off every time the UI opens.
+// - The quick shortcuts (whole screen, window) are clipboard-only too.
+// - The "Screenshot captured" popup is never shown.
+// - Screenshots requested by apps (through the portal) keep GNOME's normal
+//   behavior, because GNOME only hands the picture to the app as a saved file.
+//
+// How "don't save" works: GNOME Shell skips writing the file while
+// org.gnome.desktop.lockdown disable-save-to-disk is true, and reads that key
+// on every capture. The key is switched on only for the duration of one
+// clipboard-only capture, then restored, so the rest of the system never sees
+// it changed.
+//
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
+import Clutter from 'gi://Clutter';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Screenshot from 'resource:///org/gnome/shell/ui/screenshot.js';
+import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+const LOCKDOWN_SCHEMA = 'org.gnome.desktop.lockdown';
+const LOCKDOWN_KEY = 'disable-save-to-disk';
+const KEYBINDINGS_SCHEMA = 'org.gnome.shell.keybindings';
+
+// Icon of the notification source GNOME creates for every screenshot.
+const SCREENSHOT_NOTIFICATION_ICON = 'screenshot-recorded-symbolic';
+
+// ScreenshotUI.open() mode for screenshots requested by apps (private enum in
+// screenshot.js: SCREENSHOT = 0, SCREENCAST = 1, SCREENSHOT_ONLY = 2).
+const UI_MODE_APP_REQUEST = 2;
+
+// Same action modes GNOME Shell 46 uses for its own screenshot shortcuts.
+const UI_ACTION_MODES = Shell.ActionMode.ALL & ~Shell.ActionMode.LOGIN_SCREEN;
+const RESTRICTED_ACTION_MODES = UI_ACTION_MODES &
+    ~(Shell.ActionMode.LOCK_SCREEN | Shell.ActionMode.UNLOCK_SCREEN);
+
+export default class ClipboardScreenshots extends Extension {
+    enable() {
+        this._lockdown = new Gio.Settings({schema_id: LOCKDOWN_SCHEMA});
+        this._noSaveDepth = 0;
+        this._ui = Main.screenshotUI;
+
+        this._addSaveButton();
+        this._patchScreenshotUI();
+        this._replaceQuickShortcuts(true);
+        this._hideScreenshotPopups();
+    }
+
+    disable() {
+        this._replaceQuickShortcuts(false);
+
+        this._injections.clear();
+        this._injections = null;
+
+        Main.messageTray.disconnectObject(this);
+        for (const source of this._popupSources)
+            source.disconnectObject(this);
+        this._popupSources = null;
+
+        this._ui.disconnectObject(this);
+        this._ui._shotButton.disconnectObject(this);
+        this._tooltip.destroy();
+        this._tooltip = null;
+        this._saveButton.destroy();
+        this._saveButton = null;
+        this._buttonRow.style = this._buttonRowStyle;
+        this._buttonRow = null;
+
+        this._ui = null;
+        this._lockdown = null;
+    }
+
+    // --- Save button in the screenshot UI ----------------------------------
+
+    _addSaveButton() {
+        const ui = this._ui;
+
+        // Same look as the "Show Pointer" button, in the same row.
+        this._saveButton = new St.Button({
+            style_class: 'screenshot-ui-show-pointer-button',
+            icon_name: 'document-save-symbolic',
+            toggle_mode: true,
+        });
+        this._buttonRow = ui._showPointerButtonContainer;
+        this._buttonRowStyle = this._buttonRow.style;
+        this._buttonRow.style = 'spacing: 12px;';
+        this._buttonRow.insert_child_at_index(this._saveButton, 0);
+
+        this._tooltip = new Screenshot.Tooltip(this._saveButton, {
+            text: 'Also Save to Pictures (D)',
+            style_class: 'screenshot-ui-tooltip',
+            visible: false,
+        });
+        ui.add_child(this._tooltip);
+
+        ui._shotButton.connectObject('notify::checked',
+            () => this._syncSaveButton(), this);
+
+        // D toggles the button, next to GNOME's own one-letter keys
+        // (S selection, C screen, W window, P pointer, V recording).
+        ui.connectObject('key-press-event', (_actor, event) => {
+            const symbol = event.get_key_symbol();
+            if ((symbol === Clutter.KEY_d || symbol === Clutter.KEY_D) &&
+                this._saveButton.visible) {
+                this._saveButton.checked = !this._saveButton.checked;
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        }, this);
+
+        this._syncSaveButton();
+    }
+
+    _syncSaveButton() {
+        // Hidden for screen recordings (always saved) and for app requests
+        // (always saved, so the app gets its picture).
+        this._saveButton.visible = this._ui._shotButton.checked &&
+            this._ui._currentMode !== UI_MODE_APP_REQUEST;
+    }
+
+    _patchScreenshotUI() {
+        const ext = this;
+        this._injections = new InjectionManager();
+        const proto = Object.getPrototypeOf(this._ui);
+
+        this._injections.overrideMethod(proto, 'open', original => {
+            return function (...args) {
+                ext._saveButton.checked = false;
+                const result = original.apply(this, args);
+                ext._syncSaveButton();
+                return result;
+            };
+        });
+
+        this._injections.overrideMethod(proto, '_saveScreenshot', original => {
+            return function (...args) {
+                const save = ext._saveButton.checked ||
+                    this._currentMode === UI_MODE_APP_REQUEST;
+                if (save)
+                    return original.apply(this, args);
+                return ext._withoutSaving(() => original.apply(this, args));
+            };
+        });
+    }
+
+    // --- Quick shortcuts (whole screen, window) ----------------------------
+
+    // Re-registers GNOME's two quick screenshot shortcuts with the same
+    // handlers GNOME Shell 46 uses, wrapped in _withoutSaving() when enabled.
+    _replaceQuickShortcuts(clipboardOnly) {
+        const settings = new Gio.Settings({schema_id: KEYBINDINGS_SCHEMA});
+        const wrap = fn => clipboardOnly ? () => this._withoutSaving(fn) : fn;
+
+        Main.wm.removeKeybinding('screenshot');
+        Main.wm.addKeybinding('screenshot', settings,
+            Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            UI_ACTION_MODES,
+            () => wrap(async () => {
+                try {
+                    const shooter = new Shell.Screenshot();
+                    const [content] = await shooter.screenshot_stage_to_content();
+                    await Screenshot.captureScreenshot(
+                        content.get_texture(), null, 1, null);
+                } catch (e) {
+                    logError(e, 'Error capturing screenshot');
+                }
+            })());
+
+        Main.wm.removeKeybinding('screenshot-window');
+        Main.wm.addKeybinding('screenshot-window', settings,
+            Meta.KeyBindingFlags.IGNORE_AUTOREPEAT | Meta.KeyBindingFlags.PER_WINDOW,
+            RESTRICTED_ACTION_MODES,
+            (_display, window) => wrap(async () => {
+                try {
+                    const actor = window.get_compositor_private();
+                    const content = actor.paint_to_content(null);
+                    await Screenshot.captureScreenshot(
+                        content.get_texture(), null, 1, null);
+                } catch (e) {
+                    logError(e, 'Error capturing screenshot');
+                }
+            })());
+    }
+
+    // --- Popup ------------------------------------------------------------
+
+    // GNOME adds a new notification source for every screenshot. Mark its
+    // notification as seen before the banner is requested (so no banner is
+    // shown), then remove it from the notification list.
+    _hideScreenshotPopups() {
+        this._popupSources = new Set();
+
+        Main.messageTray.connectObject('source-added', (_tray, source) => {
+            // Read the icon itself: Source.iconName always returns null in 46.
+            const icon = source.icon;
+            if (!(icon instanceof Gio.ThemedIcon) ||
+                !icon.get_names().includes(SCREENSHOT_NOTIFICATION_ICON))
+                return;
+
+            this._popupSources.add(source);
+            source.connectObject(
+                'notification-added', (_source, notification) => {
+                    notification.acknowledged = true;
+                    GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                        notification.destroy();
+                        return GLib.SOURCE_REMOVE;
+                    });
+                },
+                'destroy', () => this._popupSources?.delete(source),
+                this);
+        }, this);
+    }
+
+    // --- Helpers -----------------------------------------------------------
+
+    // Runs one capture with saving to disk switched off, then restores the
+    // previous value. Nested or overlapping captures share one switch.
+    async _withoutSaving(capture) {
+        const lockdown = this._lockdown;
+        if (this._noSaveDepth++ === 0) {
+            this._previousNoSave = lockdown.get_boolean(LOCKDOWN_KEY);
+            if (!this._previousNoSave)
+                lockdown.set_boolean(LOCKDOWN_KEY, true);
+        }
+        try {
+            return await capture();
+        } finally {
+            if (--this._noSaveDepth === 0 && !this._previousNoSave)
+                lockdown.set_boolean(LOCKDOWN_KEY, false);
+        }
+    }
+}

@@ -1,0 +1,1 @@
+{"uuid": "clipboard-screenshots-test-driver@local", "name": "Clipboard Screenshots test driver", "description": "Drives the screenshot UI in a headless test shell.", "shell-version": ["46"]}
