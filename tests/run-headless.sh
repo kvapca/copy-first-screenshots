@@ -6,6 +6,7 @@
 #   tests/run-headless.sh                 # default GNOME theme
 #   THEME=ZorinGrey-Dark tests/run-headless.sh   # with a shell theme (user-theme)
 #   TEST_HOME=/some/dir tests/run-headless.sh    # keep results/screenshots there
+#   SHELL_TIMEOUT=300 tests/run-headless.sh      # seconds before the shell is stopped
 set -euo pipefail
 
 REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -17,16 +18,16 @@ rm -rf "$T/home"; mkdir -p "$T/home/.config" "$T/home/Pictures"
 H=$T/home
 echo 'XDG_PICTURES_DIR="$HOME/Pictures"' > "$H/.config/user-dirs.dirs"
 EXT=$H/.local/share/gnome-shell/extensions
-mkdir -p "$EXT/$UUID" "$EXT/$DRIVER"
-# Install from the same zip that gets uploaded; GNOME compiles the schema on
-# install from extensions.gnome.org, so do that here too.
+mkdir -p "$EXT/$DRIVER"
+# Install from the same zip that gets uploaded, the way users install it.
 gnome-extensions pack --force --extra-source=LICENSE --out-dir="$T" "$REPO"
-unzip -q -o "$T/$UUID.shell-extension.zip" -d "$EXT/$UUID"
-glib-compile-schemas "$EXT/$UUID/schemas"
+HOME="$H" XDG_DATA_HOME="$H/.local/share" gnome-extensions install --force "$T/$UUID.shell-extension.zip"
 cp "$REPO"/tests/driver/* "$EXT/$DRIVER/"
 
 # The Wayland socket path must stay under 108 bytes, so keep the runtime dir short.
-RUNTIME=$(mktemp -d "/run/user/$(id -u)/cs.XXXX")
+BASE=/run/user/$(id -u)
+[ -w "$BASE" ] || BASE=/tmp
+RUNTIME=$(mktemp -d "$BASE/cs.XXXX")
 # Portal services keep FUSE mounts in it for a moment after the session ends.
 cleanup() { for _ in 1 2 3 4 5; do rm -rf "$RUNTIME" 2>/dev/null && return; sleep 1; done; echo "could not remove $RUNTIME" >&2; }
 trap cleanup EXIT
@@ -36,7 +37,7 @@ ENABLED="'$UUID', '$DRIVER'"
 
 env -i PATH="$PATH" HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" \
     XDG_CACHE_HOME="$H/.cache" XDG_STATE_HOME="$H/.local/state" XDG_RUNTIME_DIR="$RUNTIME" \
-    THEME="${THEME:-}" ENABLED="$ENABLED" \
+    THEME="${THEME:-}" ENABLED="$ENABLED" SHELL_TIMEOUT="${SHELL_TIMEOUT:-180}" \
     SHOT_KEYS="['<Super>s']" WINDOW_KEYS="['<Control><Super>s']" \
     dbus-run-session -- bash -c '
         gsettings set org.gnome.shell disable-user-extensions false
@@ -53,7 +54,7 @@ env -i PATH="$PATH" HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.lo
         fi
         # Lets D-Bus-activated apps (the preferences window) find the test display.
         dbus-update-activation-environment WAYLAND_DISPLAY=wl-cs-test GDK_BACKEND=wayland
-        timeout 180 gnome-shell --headless --wayland --no-x11 \
+        timeout "$SHELL_TIMEOUT" gnome-shell --headless --wayland --no-x11 \
             --virtual-monitor 1280x800 --wayland-display=wl-cs-test
     ' > "$T/shell.log" 2>&1 || true
 

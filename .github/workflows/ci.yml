@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Ubuntu 24.04 ships GNOME Shell 46, the version this extension supports.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install GNOME Shell
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gnome-shell gnome-shell-common zenity dbus-user-session \
+            libgl1-mesa-dri fonts-cantarell adwaita-icon-theme
+          gnome-shell --version
+
+      - name: Run tests in a headless GNOME Shell
+        env:
+          TEST_HOME: ${{ runner.temp }}/test
+          SHELL_TIMEOUT: '400'
+        run: tests/run-headless.sh
+
+      - name: Keep test results and screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: |
+            ${{ runner.temp }}/test/shell.log
+            ${{ runner.temp }}/test/home/result.log
+            ${{ runner.temp }}/test/home/*.png
+          if-no-files-found: ignore
+
+      - name: Keep the extension zip
+        uses: actions/upload-artifact@v7
+        with:
+          name: extension-zip
+          path: ${{ runner.temp }}/test/*.shell-extension.zip
+          if-no-files-found: error
+
+  release:
+    # A tag like v1.2 publishes a GitHub release with the tested zip.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the tag matches version-name in metadata.json
+        run: |
+          version=$(jq -r '."version-name"' metadata.json)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version-name $version"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: extension-zip
+          path: dist
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.shell-extension.zip \
+            --title "$GITHUB_REF_NAME" \
+            --notes "Install with \`gnome-extensions install --force <zip>\`, then log out and back in. Supports GNOME Shell $(jq -r '."shell-version" | join(", ")' metadata.json)."
