@@ -32,6 +32,15 @@ jobs:
           SHELL_TIMEOUT: '400'
         run: tests/run-headless.sh
 
+      # The analyzer extensions.gnome.org recommends before uploading.
+      # It exits 0 even with findings, so fail on any finding here.
+      - name: Check the zip with Shexli
+        run: |
+          zip=$(ls "$RUNNER_TEMP"/test/*.shell-extension.zip)
+          pipx run --spec shexli==0.2.1 shexli "$zip"
+          count=$(pipx run --spec shexli==0.2.1 shexli --format json "$zip" | jq .summary.finding_count)
+          [ "$count" = 0 ] || { echo "::error::Shexli found $count issue(s)"; exit 1; }
+
       - name: Keep test results and screenshots
         if: always()
         uses: actions/upload-artifact@v7

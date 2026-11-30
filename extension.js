@@ -77,6 +77,8 @@ class SaveBlocker {
     destroy() {
         this._destroyed = true;
         this._unblock();
+        this._lockdown = null;
+        this._settings = null;
     }
 
     _unblock() {

@@ -121,7 +121,9 @@ and prints PASS/FAIL lines. It covers:
 
 It installs the extension from the same zip that is uploaded to
 extensions.gnome.org. GitHub Actions runs it on every push, on Ubuntu 24.04
-(GNOME Shell 46).
+(GNOME Shell 46), and also checks the zip with
+[Shexli](https://pypi.org/project/shexli/), the analyzer extensions.gnome.org
+recommends before uploading.
 
 ```bash
 tests/run-headless.sh
@@ -136,7 +138,7 @@ The test needs `gnome-shell`, `gnome-shell-extension-prefs`,
 Bump `version-name` in `metadata.json`, then push a matching tag:
 
 ```bash
-git tag v1.2 && git push origin v1.2
+git tag v1.3 && git push origin v1.3
 ```
 
 CI runs the tests and attaches the tested zip,
