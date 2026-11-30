@@ -1,5 +1,7 @@
 # Copy-First Screenshots
 
+[![CI](https://github.com/kvapca/copy-first-screenshots/actions/workflows/ci.yml/badge.svg)](https://github.com/kvapca/copy-first-screenshots/actions/workflows/ci.yml)
+
 A GNOME Shell extension that makes screenshots clipboard-only: no file in
 `~/Pictures/Screenshots` unless you ask for one, and your choice of feedback
 afterwards.
@@ -23,14 +25,23 @@ Supports GNOME Shell 46.
 
 ## Install
 
+Download the zip from the
+[latest release](https://github.com/kvapca/copy-first-screenshots/releases/latest),
+then:
+
+```bash
+gnome-extensions install --force copy-first-screenshots@kvapca.github.io.shell-extension.zip
+gnome-extensions enable copy-first-screenshots@kvapca.github.io
+```
+
+Or build it from source:
+
 ```bash
 git clone https://github.com/kvapca/copy-first-screenshots.git
 cd copy-first-screenshots
-uuid=copy-first-screenshots@kvapca.github.io
-mkdir -p ~/.local/share/gnome-shell/extensions/$uuid
-cp -r metadata.json extension.js prefs.js schemas ~/.local/share/gnome-shell/extensions/$uuid/
-glib-compile-schemas ~/.local/share/gnome-shell/extensions/$uuid/schemas
-gnome-extensions enable $uuid
+gnome-extensions pack --force --extra-source=LICENSE .
+gnome-extensions install --force copy-first-screenshots@kvapca.github.io.shell-extension.zip
+gnome-extensions enable copy-first-screenshots@kvapca.github.io
 ```
 
 On Wayland, log out and back in once so GNOME Shell picks up the new
@@ -109,24 +120,29 @@ and prints PASS/FAIL lines. It covers:
 - recovery after a crash in the middle of a capture
 
 It installs the extension from the same zip that is uploaded to
-extensions.gnome.org.
+extensions.gnome.org. GitHub Actions runs it on every push, on Ubuntu 24.04
+(GNOME Shell 46).
 
 ```bash
 tests/run-headless.sh
 THEME=ZorinGrey-Dark tests/run-headless.sh   # also load a shell theme
 ```
 
-The test needs `gnome-shell`, `dbus-run-session`, `unzip` and `zenity` (used
-to open a test window).
+The test needs `gnome-shell`, `gnome-shell-extension-prefs`,
+`dbus-run-session` and `zenity` (used to open a test window).
 
-## Packaging
+## Releases
+
+Bump `version-name` in `metadata.json`, then push a matching tag:
 
 ```bash
-gnome-extensions pack --force --extra-source=LICENSE .
+git tag v1.2 && git push origin v1.2
 ```
 
-This makes `copy-first-screenshots@kvapca.github.io.shell-extension.zip`, the
-file uploaded to extensions.gnome.org.
+CI runs the tests and attaches the tested zip,
+`copy-first-screenshots@kvapca.github.io.shell-extension.zip`, to a GitHub
+release. That zip is also the file to upload to extensions.gnome.org. A tag
+that doesn't match `version-name` fails without a release.
 
 ## License
 
