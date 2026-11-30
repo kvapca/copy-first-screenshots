@@ -18,7 +18,10 @@ H=$T/home
 echo 'XDG_PICTURES_DIR="$HOME/Pictures"' > "$H/.config/user-dirs.dirs"
 EXT=$H/.local/share/gnome-shell/extensions
 mkdir -p "$EXT/$UUID" "$EXT/$DRIVER"
-cp -r "$REPO/metadata.json" "$REPO/extension.js" "$REPO/prefs.js" "$REPO/schemas" "$EXT/$UUID/"
+# Install from the same zip that gets uploaded; GNOME compiles the schema on
+# install from extensions.gnome.org, so do that here too.
+gnome-extensions pack --force --extra-source=LICENSE --out-dir="$T" "$REPO"
+unzip -q -o "$T/$UUID.shell-extension.zip" -d "$EXT/$UUID"
 glib-compile-schemas "$EXT/$UUID/schemas"
 cp "$REPO"/tests/driver/* "$EXT/$DRIVER/"
 

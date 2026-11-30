@@ -17,5 +17,15 @@
         volume one, "none" nothing.
       </description>
     </key>
+    <key name="saving-blocked" type="b">
+      <default>false</default>
+      <summary>Saving switched off by this extension (internal)</summary>
+      <description>
+        True while the extension has org.gnome.desktop.lockdown
+        disable-save-to-disk switched on for a clipboard-only capture. If GNOME
+        Shell stops in the middle of one, the extension switches saving back on
+        the next time it starts.
+      </description>
+    </key>
   </schema>
 </schemalist>

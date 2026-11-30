@@ -14,8 +14,7 @@
 // How "don't save" works: GNOME Shell skips writing the file while
 // org.gnome.desktop.lockdown disable-save-to-disk is true, and reads that key
 // on every capture. The key is switched on only for the duration of one
-// clipboard-only capture, then restored, so the rest of the system never sees
-// it changed.
+// clipboard-only capture, then switched back off (see SaveBlocker).
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 
@@ -32,6 +31,7 @@ import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extension
 
 const LOCKDOWN_SCHEMA = 'org.gnome.desktop.lockdown';
 const LOCKDOWN_KEY = 'disable-save-to-disk';
+const SAVING_BLOCKED_KEY = 'saving-blocked';
 const KEYBINDINGS_SCHEMA = 'org.gnome.shell.keybindings';
 
 // Icon of the notification source GNOME creates for every screenshot.
@@ -49,11 +49,49 @@ const UI_ACTION_MODES = Shell.ActionMode.ALL & ~Shell.ActionMode.LOGIN_SCREEN;
 const RESTRICTED_ACTION_MODES = UI_ACTION_MODES &
     ~(Shell.ActionMode.LOCK_SCREEN | Shell.ActionMode.UNLOCK_SCREEN);
 
+// Keeps saving to disk switched off while at least one clipboard-only capture
+// runs. The "saving-blocked" key records that the switch is ours: a value set
+// by someone else is never touched, and if GNOME Shell stopped in the middle
+// of a capture, saving is switched back on the next time this starts.
+class SaveBlocker {
+    constructor(settings) {
+        this._settings = settings;
+        this._lockdown = new Gio.Settings({schema_id: LOCKDOWN_SCHEMA});
+        this._holds = 0;
+        this._unblock();
+    }
+
+    hold() {
+        if (this._holds++ === 0 && !this._lockdown.get_boolean(LOCKDOWN_KEY)) {
+            this._settings.set_boolean(SAVING_BLOCKED_KEY, true);
+            this._lockdown.set_boolean(LOCKDOWN_KEY, true);
+        }
+    }
+
+    release() {
+        if (--this._holds === 0 && !this._destroyed)
+            this._unblock();
+    }
+
+    // Switches saving back on at once, even if a capture is still running.
+    destroy() {
+        this._destroyed = true;
+        this._unblock();
+    }
+
+    _unblock() {
+        if (!this._settings.get_boolean(SAVING_BLOCKED_KEY))
+            return;
+        this._lockdown.set_boolean(LOCKDOWN_KEY, false);
+        this._settings.set_boolean(SAVING_BLOCKED_KEY, false);
+    }
+}
+
 export default class CopyFirstScreenshots extends Extension {
     enable() {
         this._settings = this.getSettings();
-        this._lockdown = new Gio.Settings({schema_id: LOCKDOWN_SCHEMA});
-        this._noSaveDepth = 0;
+        this._saveBlocker = new SaveBlocker(this._settings);
+        this._pending = new Map();
         this._ui = Main.screenshotUI;
 
         this._addSaveButton();
@@ -73,6 +111,15 @@ export default class CopyFirstScreenshots extends Extension {
             source.disconnectObject(this);
         this._popupSources = null;
 
+        for (const [id, callback] of this._pending) {
+            GLib.source_remove(id);
+            callback();
+        }
+        this._pending = null;
+
+        this._saveBlocker.destroy();
+        this._saveBlocker = null;
+
         this._ui.disconnectObject(this);
         this._ui._shotButton.disconnectObject(this);
         this._tooltip.destroy();
@@ -83,7 +130,6 @@ export default class CopyFirstScreenshots extends Extension {
         this._buttonRow = null;
 
         this._ui = null;
-        this._lockdown = null;
         this._settings = null;
     }
 
@@ -131,6 +177,8 @@ export default class CopyFirstScreenshots extends Extension {
     _syncSaveButton() {
         // Hidden for screen recordings (always saved) and for app requests
         // (always saved, so the app gets its picture).
+        if (!this._saveButton) // disabled while open() waited for a bubble
+            return;
         this._saveButton.visible = this._ui._shotButton.checked &&
             this._ui._currentMode !== UI_MODE_APP_REQUEST;
     }
@@ -233,10 +281,7 @@ export default class CopyFirstScreenshots extends Extension {
                     // GNOME adds "Show in Files" only when a file was saved.
                     const saved = notification.actions.length > 0;
                     notification.acknowledged = true;
-                    GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
-                        notification.destroy();
-                        return GLib.SOURCE_REMOVE;
-                    });
+                    this._runLater(0, () => notification.destroy());
                     if (this._settings.get_string('feedback') === 'bubble')
                         this._showBubble(saved);
                 },
@@ -264,30 +309,34 @@ export default class CopyFirstScreenshots extends Extension {
             return;
 
         Main.osdWindowManager.hideAll();
-        await new Promise(resolve => {
-            GLib.timeout_add(GLib.PRIORITY_DEFAULT, BUBBLE_FADE_WAIT_MS, () => {
-                resolve();
-                return GLib.SOURCE_REMOVE;
-            });
-        });
+        await new Promise(resolve => this._runLater(BUBBLE_FADE_WAIT_MS, resolve));
     }
 
     // --- Helpers -----------------------------------------------------------
 
-    // Runs one capture with saving to disk switched off, then restores the
-    // previous value. Nested or overlapping captures share one switch.
+    // Runs one capture with saving to disk switched off. If the extension was
+    // disabled while a shortcut waited for a bubble, the capture runs as in
+    // stock GNOME.
     async _withoutSaving(capture) {
-        const lockdown = this._lockdown;
-        if (this._noSaveDepth++ === 0) {
-            this._previousNoSave = lockdown.get_boolean(LOCKDOWN_KEY);
-            if (!this._previousNoSave)
-                lockdown.set_boolean(LOCKDOWN_KEY, true);
-        }
+        const blocker = this._saveBlocker;
+        if (!blocker)
+            return capture();
+        blocker.hold();
         try {
             return await capture();
         } finally {
-            if (--this._noSaveDepth === 0 && !this._previousNoSave)
-                lockdown.set_boolean(LOCKDOWN_KEY, false);
+            blocker.release();
         }
+    }
+
+    // Runs callback after delayMs (0: as soon as idle). disable() removes
+    // the ones still waiting and runs them at once.
+    _runLater(delayMs, callback) {
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
+            this._pending.delete(id);
+            callback();
+            return GLib.SOURCE_REMOVE;
+        });
+        this._pending.set(id, callback);
     }
 }

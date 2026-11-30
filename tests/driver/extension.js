@@ -338,6 +338,50 @@ async function run() {
     check('re-enabled: Super+S clipboard-only again', fileCount() === 3, `files=${fileCount()}`);
     check('re-enabled: no popup', shown.length === 0, popups());
 
+    // Disabling while open() waits for a bubble to fade: the UI still opens
+    // (as stock GNOME), with no error and saving left switched on.
+    osd.show(0, new Gio.ThemedIcon({name: 'edit-copy-symbolic'}), 'test bubble', null);
+    await sleep(200);
+    check('disabled mid-wait: bubble visible before open', bubbleVisible());
+    const opening = Main.screenshotUI.open();
+    await sleep(20);
+    await Main.extensionManager.disableExtension(UUID);
+    let openError = null;
+    try {
+        await opening;
+    } catch (e) {
+        openError = e;
+    }
+    await sleep(500);
+    check('disabled mid-wait: UI opened without error',
+        !openError && Main.screenshotUI.visible, `${openError}`);
+    check('disabled mid-wait: saving switched on', noSave() === false);
+    Main.screenshotUI.close(true);
+    await sleep(500);
+
+    // A crash in the middle of a capture would leave saving switched off;
+    // the next enable switches it back on. A value set by someone else stays.
+    lockdown.set_boolean('disable-save-to-disk', true);
+    settings.set_boolean('saving-blocked', true);
+    await Main.extensionManager.enableExtension(UUID);
+    await sleep(800);
+    check('crash recovery: saving switched back on', noSave() === false);
+    check('crash recovery: marker cleared', settings.get_boolean('saving-blocked') === false);
+
+    await Main.extensionManager.disableExtension(UUID);
+    lockdown.set_boolean('disable-save-to-disk', true);
+    await Main.extensionManager.enableExtension(UUID);
+    await sleep(800);
+    check('admin lockdown left alone on enable', noSave() === true);
+    const before = fileCount();
+    await press(Clutter.KEY_Super_L, Clutter.KEY_s);
+    await sleep(2000);
+    check('admin lockdown left alone after a capture', noSave() === true && fileCount() === before,
+        `files=${fileCount()}`);
+    lockdown.set_boolean('disable-save-to-disk', false);
+    shown.length = 0;
+    bubbles.length = 0;
+
     // Switching back to GNOME's notification takes effect immediately.
     settings.set_string('feedback', 'notification');
     await sleep(300);

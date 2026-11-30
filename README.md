@@ -37,6 +37,12 @@ On Wayland, log out and back in once so GNOME Shell picks up the new
 extension. If `gnome-extensions enable` says the extension doesn't exist yet,
 run it again after logging back in.
 
+To remove it:
+
+```bash
+gnome-extensions uninstall copy-first-screenshots@kvapca.github.io
+```
+
 ## Preferences
 
 Open them from the Extensions app, or with:
@@ -65,8 +71,11 @@ GSETTINGS_SCHEMA_DIR=$dir gsettings set org.gnome.shell.extensions.copy-first-sc
 - **Not saving.** GNOME Shell skips writing the file while the setting
   `org.gnome.desktop.lockdown disable-save-to-disk` is on, and reads it on
   every capture. The extension switches it on only for the duration of one
-  clipboard-only capture and then restores it, so nothing else on the system
-  sees it changed.
+  clipboard-only capture and then switches it back off. Its own
+  `saving-blocked` key records that the switch is the extension's: if an
+  administrator set the lockdown, it is left alone, and if GNOME Shell stops in
+  the middle of a capture, saving is switched back on the next time the
+  extension starts.
 - **Save button.** It wraps the screenshot UI's private `open()` and
   `_saveScreenshot()` methods. It also adds one button to the UI's existing
   pointer row.
@@ -96,15 +105,28 @@ and prints PASS/FAIL lines. It covers:
 - all three feedback options, switched live, and bubbles staying out of the
   next capture
 - the preferences window
-- disabling and re-enabling
+- disabling and re-enabling, also in the middle of a capture
+- recovery after a crash in the middle of a capture
+
+It installs the extension from the same zip that is uploaded to
+extensions.gnome.org.
 
 ```bash
 tests/run-headless.sh
 THEME=ZorinGrey-Dark tests/run-headless.sh   # also load a shell theme
 ```
 
-The test needs `gnome-shell`, `dbus-run-session` and `zenity` (used to open
-a test window).
+The test needs `gnome-shell`, `dbus-run-session`, `unzip` and `zenity` (used
+to open a test window).
+
+## Packaging
+
+```bash
+gnome-extensions pack --force --extra-source=LICENSE .
+```
+
+This makes `copy-first-screenshots@kvapca.github.io.shell-extension.zip`, the
+file uploaded to extensions.gnome.org.
 
 ## License
 
