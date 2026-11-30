@@ -97,6 +97,12 @@ async function run() {
         return showOriginal.apply(this, args);
     };
     const popups = () => JSON.stringify(shown);
+    const trayState = () => [
+        `state=${tray._notificationState}`, `blocked=${tray._bannerBlocked}`,
+        `busy=${tray._busy}`, `queue=${tray._notificationQueue.length}`,
+        `fullscreen=${Main.layoutManager.primaryMonitor?.inFullscreen}`,
+        `overview=${Main.overview.visible}`,
+    ].join(' ');
 
     // Record every bubble (OSD) label shown, and whether a bubble is visible
     // at the moment GNOME captures the screen.
@@ -147,7 +153,8 @@ async function run() {
     // Control: other notifications must still appear.
     Main.notify('Hello', 'unrelated notification');
     await sleep(1500);
-    check('unrelated notifications still pop up', shown.includes('Hello'), popups());
+    check('unrelated notifications still pop up', shown.includes('Hello'),
+        `${popups()} ${trayState()}`);
     shown.length = 0;
     await sleep(5000); // let the banner go away
 

@@ -22,8 +22,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gnome-shell gnome-shell-common zenity dbus-user-session \
-            libgl1-mesa-dri fonts-cantarell adwaita-icon-theme
+            gnome-shell gnome-shell-extension-prefs zenity dbus-user-session \
+            libgl1-mesa-dri librsvg2-common fonts-cantarell adwaita-icon-theme
           gnome-shell --version
 
       - name: Run tests in a headless GNOME Shell
