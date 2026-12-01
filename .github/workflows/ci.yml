@@ -82,7 +82,7 @@ jobs:
 
       - name: Check the tag matches version-name in metadata.json
         run: |
-          version=$(jq -r '."version-name"' metadata.json)
+          version=$(jq -r '."version-name"' src/metadata.json)
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match version-name $version"
             exit 1
@@ -99,4 +99,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.shell-extension.zip \
             --title "$GITHUB_REF_NAME" \
-            --notes "Install with \`gnome-extensions install --force <zip>\`, then log out and back in. Supports GNOME Shell $(jq -r '."shell-version" | join(", ")' metadata.json)."
+            --notes "Install with \`gnome-extensions install --force <zip>\`, then log out and back in. Supports GNOME Shell $(jq -r '."shell-version" | join(", ")' src/metadata.json)."

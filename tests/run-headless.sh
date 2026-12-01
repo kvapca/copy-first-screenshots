@@ -10,7 +10,7 @@
 set -euo pipefail
 
 REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-UUID=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["uuid"])' "$REPO/metadata.json")
+UUID=$(python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["uuid"])' "$REPO/src/metadata.json")
 DRIVER=copy-first-screenshots-test-driver@local
 
 T=${TEST_HOME:-$(mktemp -d)}

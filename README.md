@@ -79,27 +79,31 @@ GSETTINGS_SCHEMA_DIR=$dir gsettings set org.gnome.shell.extensions.copy-first-sc
 
 ## How it works
 
-- **Not saving** (`saveBlocker.js`). GNOME Shell skips writing the file while the setting
-  `org.gnome.desktop.lockdown disable-save-to-disk` is on, and reads it on
-  every capture. The extension switches it on only for the duration of one
-  clipboard-only capture and then switches it back off. Its own
-  `saving-blocked` key records that the switch is the extension's: if an
-  administrator set the lockdown, it is left alone, and if GNOME Shell stops in
-  the middle of a capture, saving is switched back on the next time the
+The extension itself is in `src/`, which is exactly what goes into the zip.
+Everything else in the repository is tooling.
+
+- **Not saving** (`src/saveBlocker.js`). GNOME Shell skips writing the file
+  while the setting `org.gnome.desktop.lockdown disable-save-to-disk` is on,
+  and reads it on every capture. The extension switches it on only for the
+  duration of one clipboard-only capture and then switches it back off. Its
+  own `saving-blocked` key records that the switch is the extension's: if an
+  administrator set the lockdown, it is left alone, and if GNOME Shell stops
+  in the middle of a capture, saving is switched back on the next time the
   extension starts.
-- **Save button** (`saveButton.js`, `extension.js`). The extension wraps the
-  screenshot UI's private `open()` and `_saveScreenshot()` methods, and adds
-  one button to the UI's existing pointer row.
-- **Quick shortcuts** (`extension.js`). The `screenshot` and `screenshot-window` shortcuts are
-  re-registered with GNOME Shell 46's own handlers, wrapped as above. On
-  disable, plain copies of those handlers are registered again.
-- **Feedback** (`feedback.js`). GNOME creates a notification source with the
-  `screenshot-recorded-symbolic` icon for every screenshot. With the bubble or
-  no feedback, the extension marks that notification as already seen, before a
-  banner is requested, and then removes it. The bubble is GNOME's own OSD
-  (`Main.osdWindowManager`). Before the screenshot UI or the whole-screen
-  shortcut captures the screen, any visible bubble is hidden and its 100 ms
-  fade-out is waited for.
+- **Save button** (`src/saveButton.js`, `src/extension.js`). The extension
+  wraps the screenshot UI's private `open()` and `_saveScreenshot()` methods,
+  and adds one button to the UI's existing pointer row.
+- **Quick shortcuts** (`src/extension.js`). The `screenshot` and
+  `screenshot-window` shortcuts are re-registered with GNOME Shell 46's own
+  handlers, wrapped as above. On disable, plain copies of those handlers are
+  registered again.
+- **Feedback** (`src/feedback.js`). GNOME creates a notification source with
+  the `screenshot-recorded-symbolic` icon for every screenshot. With the
+  bubble or no feedback, the extension marks that notification as already
+  seen, before a banner is requested, and then removes it. The bubble is
+  GNOME's own OSD (`Main.osdWindowManager`). Before the screenshot UI or the
+  whole-screen shortcut captures the screen, any visible bubble is hidden and
+  its 100 ms fade-out is waited for.
 
 These use GNOME Shell internals, so every new GNOME version has to be checked
 before it is added to `shell-version`.
@@ -144,7 +148,7 @@ CI runs ESLint on every push too.
 
 ## Releases
 
-Bump `version-name` in `metadata.json`, then push a matching tag:
+Bump `version-name` in `src/metadata.json`, then push a matching tag:
 
 ```bash
 git tag v1.3 && git push origin v1.3
