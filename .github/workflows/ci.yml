@@ -47,11 +47,15 @@ jobs:
 
       # The analyzer extensions.gnome.org recommends before uploading.
       # It exits 0 even with findings, so fail on any finding here.
+      # Shexli 0.2.1 (April 2026) treats every GNOME version above 50 as a
+      # future release (EGO-M-004). GNOME 51 is out, and every listed version
+      # is tested below, so that rule is skipped.
       - name: Check the zip with Shexli
         run: |
           zip=$(ls "$RUNNER_TEMP"/test/*.shell-extension.zip)
           pipx run --spec shexli==0.2.1 shexli "$zip"
-          count=$(pipx run --spec shexli==0.2.1 shexli --format json "$zip" | jq .summary.finding_count)
+          count=$(pipx run --spec shexli==0.2.1 shexli --format json "$zip" |
+            jq '[.findings[] | select(.rule_id != "EGO-M-004")] | length')
           [ "$count" = 0 ] || { echo "::error::Shexli found $count issue(s)"; exit 1; }
 
       - name: Keep test results and screenshots
@@ -88,9 +92,6 @@ jobs:
           - {fedora: 45, gnome: 51}
     container:
       image: registry.fedoraproject.org/fedora:${{ matrix.fedora }}
-      # Without this, GNOME Shell sees /run/systemd/seats and tries logind
-      # over a system bus that isn't there.
-      options: --tmpfs /run/systemd
     steps:
       - name: Install GNOME Shell
         run: |
@@ -104,6 +105,9 @@ jobs:
 
       - name: Run tests in a headless GNOME Shell
         run: |
+          # GNOME Shell takes /run/systemd/seats as a sign that logind runs,
+          # which it doesn't in a container. Installing packages creates it.
+          rm -rf /run/systemd
           # GNOME 48+ needs a system bus.
           mkdir -p /run/dbus
           dbus-daemon --system --fork
