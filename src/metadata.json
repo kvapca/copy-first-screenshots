@@ -3,9 +3,14 @@
   "name": "Copy-First Screenshots",
   "description": "Screenshots go to the clipboard only, with no file. A save button in the screenshot UI (or the D key) also saves that one shot to Pictures/Screenshots. The quick full-screen and window shortcuts are clipboard-only too. Feedback after a screenshot is your choice: GNOME's notification, a small bubble like the volume one, or nothing. Screenshots requested by apps keep GNOME's normal behavior.",
   "shell-version": [
-    "46"
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
+    "51"
   ],
   "url": "https://github.com/kvapca/copy-first-screenshots",
-  "version-name": "1.3",
+  "version-name": "1.4",
   "settings-schema": "org.gnome.shell.extensions.copy-first-screenshots"
 }

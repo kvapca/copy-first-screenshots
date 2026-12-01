@@ -7,13 +7,18 @@ import Gio from 'gi://Gio';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const UUID = 'copy-first-screenshots@kvapca.github.io';
 const SCHEMA = 'org.gnome.shell.extensions.copy-first-screenshots';
 const HOME = GLib.get_home_dir();
 const lines = [];
+// GNOME 51 capitalizes the title.
+const SHOT_TITLE = Number(Config.PACKAGE_VERSION.split('.')[0]) >= 51
+    ? 'Screenshot Captured' : 'Screenshot captured';
 
 function write() {
     GLib.file_set_contents(`${HOME}/result.log`, `${lines.join('\n')}\n`);
@@ -108,8 +113,8 @@ async function run() {
     // at the moment GNOME captures the screen.
     const bubbles = [];
     const osd = Main.osdWindowManager;
-    const osdShow = osd.show;
-    osd.show = function (...args) {
+    const osdShow = osd._showOsdWindow;
+    osd._showOsdWindow = function (...args) {
         bubbles.push(args[2]);
         return osdShow.apply(this, args);
     };
@@ -123,7 +128,9 @@ async function run() {
     };
     const bubbleLog = () => JSON.stringify(bubbles);
 
-    const keyboard = Clutter.get_default_backend().get_default_seat()
+    // GNOME 51 removed Clutter.get_default_backend(); 46 has no stage.context.
+    const backend = Clutter.get_default_backend?.() ?? global.stage.context.get_backend();
+    const keyboard = backend.get_default_seat()
         .create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
     // Space the events out so modifier state is applied before the next key.
     const press = async (...keys) => {
@@ -199,7 +206,7 @@ async function run() {
     await sleep(2000);
     check('feedback=notification: no file', fileCount() === 0, `files=${fileCount()}`);
     check('feedback=notification: image on clipboard', clipboardHasImage());
-    check('feedback=notification: GNOME popup shown', await waitForPopup('Screenshot captured'), popups());
+    check('feedback=notification: GNOME popup shown', await waitForPopup(SHOT_TITLE), popups());
     check('feedback=notification: no bubble', bubbles.length === 0, bubbleLog());
     await settleTray();
     shown.length = 0;
@@ -332,6 +339,27 @@ async function run() {
     win.force_exit();
     check('no-save key restored after shortcuts', noSave() === false);
 
+    // A recording notification on a screenshot source (GNOME 49+ shares one
+    // source between screenshots and recordings) carries no image and must
+    // still pop up.
+    const recordingSource = new MessageTray.Source({
+        title: 'Screen Capture',
+        icon: new Gio.ThemedIcon({name: 'screenshooter-symbolic'}),
+    });
+    tray.add(recordingSource);
+    shown.length = 0;
+    bubbles.length = 0;
+    recordingSource.addNotification(new MessageTray.Notification({
+        source: recordingSource,
+        title: 'Screencast recorded',
+        body: 'test recording',
+    }));
+    check('recording notification still pops up', await waitForPopup('Screencast recorded'), popups());
+    check('recording notification: no bubble', bubbles.length === 0, bubbleLog());
+    await settleTray();
+    recordingSource.destroy();
+    shown.length = 0;
+
     // Preferences window opens (errors would show up as JS ERROR in the log).
     const prefsLauncher = new Gio.SubprocessLauncher();
     prefsLauncher.setenv('WAYLAND_DISPLAY', 'wl-cs-test', true);
@@ -365,7 +393,7 @@ async function run() {
     await press(Clutter.KEY_Super_L, Clutter.KEY_s);
     await sleep(2000);
     check('disabled: Super+S saves again (GNOME default)', fileCount() === 3, `files=${fileCount()}`);
-    check('disabled: GNOME popup is back', await waitForPopup('Screenshot captured'), popups());
+    check('disabled: GNOME popup is back', await waitForPopup(SHOT_TITLE), popups());
     check('disabled: no bubble', bubbles.length === 0, bubbleLog());
     await settleTray();
     shown.length = 0;
@@ -380,7 +408,7 @@ async function run() {
 
     // Disabling while open() waits for a bubble to fade: the UI still opens
     // (as stock GNOME), with no error and saving left switched on.
-    osd.show(0, new Gio.ThemedIcon({name: 'edit-copy-symbolic'}), 'test bubble', null);
+    osd._showOsdWindow(0, new Gio.ThemedIcon({name: 'edit-copy-symbolic'}), 'test bubble', null, -1);
     await sleep(200);
     check('disabled mid-wait: bubble visible before open', bubbleVisible());
     const opening = Main.screenshotUI.open();
@@ -428,7 +456,7 @@ async function run() {
     bubbles.length = 0;
     await press(Clutter.KEY_Super_L, Clutter.KEY_s);
     await sleep(2000);
-    check('back to notification: GNOME popup shown', await waitForPopup('Screenshot captured'), popups());
+    check('back to notification: GNOME popup shown', await waitForPopup(SHOT_TITLE), popups());
     check('back to notification: no bubble', bubbles.length === 0, bubbleLog());
     check('back to notification: still no file', fileCount() === 3, `files=${fileCount()}`);
 

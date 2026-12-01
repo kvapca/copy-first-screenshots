@@ -2,11 +2,17 @@
 
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import St from 'gi://St';
 
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-// Icon of the notification source GNOME creates for every screenshot.
-const SCREENSHOT_NOTIFICATION_ICON = 'screenshot-recorded-symbolic';
+const SHELL_MAJOR = Number(Config.PACKAGE_VERSION.split('.')[0]);
+
+// Icon of the notification source for screenshots: a new source per
+// screenshot up to GNOME 48, one "Screen Capture" source shared with screen
+// recordings from 49.
+const SCREENSHOT_SOURCE_ICONS = ['screenshot-recorded-symbolic', 'screenshooter-symbolic'];
 
 // GNOME fades OSD bubbles out over 100 ms (FADE_TIME in osdWindow.js).
 const BUBBLE_FADE_WAIT_MS = 150;
@@ -24,6 +30,8 @@ export class Feedback {
 
         Main.messageTray.connectObject('source-added',
             (_tray, source) => this._onSourceAdded(source), this);
+        for (const source of Main.messageTray.getSources())
+            this._onSourceAdded(source);
     }
 
     destroy() {
@@ -69,13 +77,10 @@ export class Feedback {
     }
 
     _onSourceAdded(source) {
-        if (this._settings.get_string('feedback') === 'notification')
-            return;
-
         // Source.iconName always returns null in GNOME Shell 46; read the icon.
         const {icon} = source;
         if (!(icon instanceof Gio.ThemedIcon) ||
-            !icon.get_names().includes(SCREENSHOT_NOTIFICATION_ICON))
+            !icon.get_names().some(name => SCREENSHOT_SOURCE_ICONS.includes(name)))
             return;
 
         this._sources.add(source);
@@ -88,6 +93,11 @@ export class Feedback {
     // Marks the notification as seen before GNOME asks for its banner, so no
     // banner is shown, then removes it and shows the bubble if chosen.
     _replace(notification) {
+        // Only screenshot notifications carry the image; recording ones don't.
+        if (this._settings.get_string('feedback') === 'notification' ||
+            !(notification.gicon instanceof St.ImageContent))
+            return;
+
         // GNOME adds "Show in Files" only when a file was saved.
         const saved = notification.actions.length > 0;
         notification.acknowledged = true;
@@ -118,6 +128,10 @@ export class Feedback {
             name: saved ? 'document-save-symbolic' : 'edit-copy-symbolic',
         });
         const label = saved ? 'Saved and copied' : 'Copied to clipboard';
-        Main.osdWindowManager.show(global.display.get_current_monitor(), icon, label, null);
+        const monitor = global.display.get_current_monitor();
+        if (SHELL_MAJOR >= 49)
+            Main.osdWindowManager.showOne(monitor, icon, label, null);
+        else
+            Main.osdWindowManager.show(monitor, icon, label, null);
     }
 }

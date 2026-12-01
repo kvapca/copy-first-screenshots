@@ -1,1 +1,1 @@
-{"uuid": "copy-first-screenshots-test-driver@local", "name": "Copy-First Screenshots test driver", "description": "Drives the screenshot UI in a headless test shell.", "shell-version": ["46"]}
+{"uuid": "copy-first-screenshots-test-driver@local", "name": "Copy-First Screenshots test driver", "description": "Drives the screenshot UI in a headless test shell.", "shell-version": ["46", "47", "48", "49", "50", "51"]}

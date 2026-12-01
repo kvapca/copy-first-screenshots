@@ -21,7 +21,7 @@ afterwards.
 
 Disabling the extension restores GNOME's behavior completely.
 
-Supports GNOME Shell 46.
+Supports GNOME Shell 46 to 51.
 
 ## Install
 
@@ -94,14 +94,17 @@ Everything else in the repository is tooling.
   wraps the screenshot UI's private `open()` and `_saveScreenshot()` methods,
   and adds one button to the UI's existing pointer row.
 - **Quick shortcuts** (`src/extension.js`). The `screenshot` and
-  `screenshot-window` shortcuts are re-registered with GNOME Shell 46's own
-  handlers, wrapped as above. On disable, plain copies of those handlers are
+  `screenshot-window` shortcuts are re-registered with GNOME Shell's own
+  handlers (unchanged from 46 to 51), wrapped as above. On disable, plain copies of those handlers are
   registered again.
-- **Feedback** (`src/feedback.js`). GNOME creates a notification source with
-  the `screenshot-recorded-symbolic` icon for every screenshot. With the
-  bubble or no feedback, the extension marks that notification as already
-  seen, before a banner is requested, and then removes it. The bubble is
-  GNOME's own OSD (`Main.osdWindowManager`). Before the screenshot UI or the
+- **Feedback** (`src/feedback.js`). GNOME 46 to 48 create a notification
+  source with the `screenshot-recorded-symbolic` icon for every screenshot;
+  GNOME 49 and later post to one "Screen Capture" source
+  (`screenshooter-symbolic`) that screen recordings share. With the bubble or
+  no feedback, the extension marks the screenshot notification (the one that
+  carries the image) as already seen, before a banner is requested, and then
+  removes it. Recording notifications are left alone. The bubble is GNOME's
+  own OSD (`Main.osdWindowManager`; `showOne()` from GNOME 49). Before the screenshot UI or the
   whole-screen shortcut captures the screen, any visible bubble is hidden and
   its 100 ms fade-out is waited for.
 
@@ -122,12 +125,19 @@ and prints PASS/FAIL lines. It covers:
 - the preferences window
 - disabling and re-enabling, also in the middle of a capture
 - recovery after a crash in the middle of a capture
+- screen-recording notifications staying visible
 
 It installs the extension from the same zip that is uploaded to
-extensions.gnome.org. GitHub Actions runs it on every push, on Ubuntu 24.04
-(GNOME Shell 46), and also checks the zip with
-[Shexli](https://pypi.org/project/shexli/), the analyzer extensions.gnome.org
-recommends before uploading.
+extensions.gnome.org. GitHub Actions runs it on every push, on every
+supported GNOME version:
+
+| GNOME Shell | Runs on |
+|---|---|
+| 46 | Ubuntu 24.04 |
+| 47, 48, 49, 50, 51 | Fedora 41, 42, 43, 44, 45 containers |
+
+It also checks the zip with [Shexli](https://pypi.org/project/shexli/), the
+analyzer extensions.gnome.org recommends before uploading.
 
 ```bash
 tests/run-headless.sh
